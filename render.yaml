@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: mignapay
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PEY_API_URL
+        value: https://api.pey.mx
+      - key: PEY_API_KEY
+        sync: false
+      - key: PEY_WEBHOOK_SECRET
+        sync: false
+      - key: BASE_URL
+        value: https://mignapay.onrender.com
+      - key: MERCHANT_NAME
+        value: MignaPay
+      - key: DATABASE_URL
+        value: sqlite:///./mignapay.db
