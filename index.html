@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MignaPay · Terminal de Cobro CoDi®</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            bank: {
+              950: '#071529',
+              900: '#0B1F3A',
+              800: '#132D52',
+              700: '#1D4ED8',
+              600: '#2563EB',
+              50: '#F4F6FA',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #F4F6FA;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .keypad-btn {
+      transition: background-color 120ms ease, transform 80ms ease, border-color 120ms ease;
+      user-select: none;
+    }
+
+    .keypad-btn:active {
+      transform: scale(0.97);
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.92); opacity: 0.7; }
+      70% { transform: scale(1.18); opacity: 0; }
+      100% { transform: scale(1.18); opacity: 0; }
+    }
+
+    .pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.82); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .pop-in {
+      animation: popIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Estilo de impresión dedicado exclusivamente al Comprobante Digital */
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #printableReceipt,
+      #printableReceipt * {
+        visibility: visible !important;
+      }
+      #printableReceipt {
+        position: fixed !important;
+        inset: 0 !important;
+        margin: 0 auto !important;
+        width: 100% !important;
+        max-width: 420px !important;
+        background: #ffffff !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 24px !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Barra Institucional Superior -->
+  <header class="bg-bank-900 text-white border-b border-white/10 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center">
+          <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 14h3" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 id="merchantTitle" class="text-base font-semibold tracking-tight leading-none">MignaPay</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+              CoDi® Banxico
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-300 mt-0.5">Terminal Punto de Venta · Liquidación SPEI 0% Comisión</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="envBadge" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-slate-200">
+          <span id="envDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="envLabel">Producción · api.pey.mx</span>
+        </div>
+
+        <button
+          id="soundToggleBtn"
+          type="button"
+          title="Activar o silenciar sonido de confirmación"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-slate-100 transition"
+        >
+          <svg id="soundIconOn" class="w-4 h-4 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+          </svg>
+          <svg id="soundIconOff" class="w-4 h-4 text-slate-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6" />
+          </svg>
+          <span class="hidden sm:inline" id="soundLabel">Sonido activo</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Alerta condicional si falta PEY_API_KEY -->
+  <div id="configWarningBanner" class="hidden bg-amber-50 border-b border-amber-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900">
+      <div class="flex items-center gap-2">
+        <svg class="w-4 h-4 text-amber-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        </svg>
+        <span id="configWarningText">Configura tus variables <strong>PEY_API_KEY</strong> y <strong>PEY_WEBHOOK_SECRET</strong> en <code>.env</code> para operar en producción.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contenedor Principal -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- COLUMNA IZQUIERDA: Terminal de Cobro -->
+      <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Nueva Orden de Cobro</h2>
+            <p class="text-xs text-slate-500">Genera un código QR CoDi® verificable en segundos</p>
+          </div>
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 text-[11px] font-medium text-slate-700">
+            MXN · SPEI
+          </span>
+        </div>
+
+        <form id="cobroForm" class="p-5 space-y-4">
+          <!-- Display Bancario de Monto -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+            <div class="flex items-center justify-between mb-1">
+              <label for="amountDisplay" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Importe a cobrar
+              </label>
+              <button
+                type="button"
+                id="clearAmountBtn"
+                class="text-xs font-medium text-slate-500 hover:text-slate-900 transition"
+              >
+                Limpiar
+              </button>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-xl font-semibold text-slate-400">$</span>
+              <input
+                id="amountDisplay"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                value="0.00"
+                class="w-full bg-transparent text-right text-4xl font-bold tracking-tight text-slate-900 tabular-nums focus:outline-none"
+                aria-label="Importe en pesos mexicanos"
+              />
+              <span class="text-sm font-semibold text-slate-500">MXN</span>
+            </div>
+
+            <!-- Montos rápidos -->
+            <div class="mt-3 pt-3 border-t border-slate-200/80 grid grid-cols-4 gap-2">
+              <button type="button" data-add="1" class="quick-amt py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-bank-600 hover:text-bank-700 transition">
+                +$1
+              </button>
+              <button type="button" data-add="50" class="quick-amt py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-bank-600 hover:text-bank-700 transition">
+                +$50
+              </button>
+              <button type="button" data-add="100" class="quick-amt py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-bank-600 hover:text-bank-700 transition">
+                +$100
+              </button>
+              <button type="button" data-add="500" class="quick-amt py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-bank-600 hover:text-bank-700 transition">
+                +$500
+              </button>
+            </div>
+          </div>
+
+          <!-- Teclado Numérico Táctil -->
+          <div class="grid grid-cols-3 gap-2" aria-label="Teclado numérico de caja">
+            <button type="button" data-key="1" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">1</button>
+            <button type="button" data-key="2" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">2</button>
+            <button type="button" data-key="3" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">3</button>
+            <button type="button" data-key="4" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">4</button>
+            <button type="button" data-key="5" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">5</button>
+            <button type="button" data-key="6" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">6</button>
+            <button type="button" data-key="7" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">7</button>
+            <button type="button" data-key="8" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">8</button>
+            <button type="button" data-key="9" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">9</button>
+            <button type="button" data-key="." class="keypad-btn h-12 rounded-xl bg-slate-50 border border-slate-200 text-lg font-semibold text-slate-700 hover:bg-slate-100">.</button>
+            <button type="button" data-key="0" class="keypad-btn h-12 rounded-xl bg-white border border-slate-200 text-lg font-semibold text-slate-900 hover:bg-slate-50">0</button>
+            <button type="button" data-key="backspace" class="keypad-btn h-12 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center" aria-label="Borrar último dígito">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Concepto -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="conceptInput" class="text-xs font-semibold text-slate-700">Concepto del cobro</label>
+              <span id="conceptCounter" class="text-[11px] font-mono text-slate-400">0/40</span>
+            </div>
+            <input
+              id="conceptInput"
+              type="text"
+              maxlength="40"
+              placeholder="Ej. Consumo en mostrador #104"
+              value="Compra en mostrador"
+              required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-bank-600/20 focus:border-bank-600 transition"
+            />
+          </div>
+
+          <!-- Referencia y Vigencia -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="numRefInput" class="block text-xs font-semibold text-slate-700 mb-1">
+                Referencia <span class="font-normal text-slate-400">(opcional)</span>
+              </label>
+              <input
+                id="numRefInput"
+                type="text"
+                inputmode="numeric"
+                maxlength="7"
+                placeholder="Automática (7 díg.)"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-bank-600/20 focus:border-bank-600 transition"
+              />
+            </div>
+
+            <div>
+              <label for="expirationSelect" class="block text-xs font-semibold text-slate-700 mb-1">
+                Vigencia del QR
+              </label>
+              <select
+                id="expirationSelect"
+                class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-bank-600/20 focus:border-bank-600 transition"
+              >
+                <option value="360">6 minutos</option>
+                <option value="600" selected>10 minutos</option>
+                <option value="900">15 minutos</option>
+                <option value="1800">30 minutos</option>
+                <option value="0">Sin expiración</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Mensaje de Error -->
+          <div id="formErrorBox" class="hidden rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700"></div>
+
+          <!-- Botón Principal Institucional -->
+          <button
+            id="submitCobroBtn"
+            type="submit"
+            class="w-full py-3.5 px-4 rounded-xl bg-bank-900 hover:bg-bank-800 active:bg-bank-950 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h2m4 0h-2m0-3v6" />
+            </svg>
+            <span id="submitBtnLabel">Generar Cobro CoDi®</span>
+          </button>
+
+          <p class="text-[11px] text-center text-slate-400 flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            Verificación criptográfica Standard Webhooks · 0% comisión transaccional
+          </p>
+        </form>
+      </section>
+
+      <!-- COLUMNA DERECHA: Corte de Caja y Movimientos -->
+      <section class="lg:col-span-7 space-y-5">
+        <!-- Tarjetas KPI -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Recaudado Hoy</span>
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            </div>
+            <p id="kpiTotalRecaudado" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">$0.00</p>
+            <p class="mt-1 text-[11px] text-emerald-700 font-medium">Liquidación directa SPEI</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Cobros Liquidados</span>
+              <span class="text-[11px] font-mono text-slate-400">PAGADO</span>
+            </div>
+            <p id="kpiTotalPagados" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+            <p id="kpiTicketPromedio" class="mt-1 text-[11px] text-slate-500 tabular-nums">Ticket promedio: $0.00</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">En Curso</span>
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            </div>
+            <p id="kpiTotalPendientes" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+            <p id="kpiTotalExpirados" class="mt-1 text-[11px] text-slate-500 tabular-nums">Expirados: 0</p>
+          </div>
+        </div>
+
+        <!-- Tabla Estado de Cuenta / Movimientos -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Corte de Caja y Movimientos</h2>
+              <p class="text-xs text-slate-500">Histórico auditado de solicitudes CoDi®</p>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium" role="tablist">
+                <button type="button" data-filter="ALL" class="filter-tab px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-xs">Todos</button>
+                <button type="button" data-filter="PAGADO" class="filter-tab px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Pagados</button>
+                <button type="button" data-filter="PENDIENTE" class="filter-tab px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Pendientes</button>
+                <button type="button" data-filter="EXPIRADO" class="filter-tab px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Expirados</button>
+              </div>
+
+              <button
+                id="refreshLedgerBtn"
+                type="button"
+                title="Actualizar movimientos"
+                class="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
+              >
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-5">Concepto / Referencia</th>
+                  <th class="py-3 px-3">Hora</th>
+                  <th class="py-3 px-3">Estado</th>
+                  <th class="py-3 px-3 text-right">Importe</th>
+                  <th class="py-3 px-5 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="ledgerTableBody" class="divide-y divide-slate-100 text-sm">
+                <tr>
+                  <td colspan="5" class="py-10 px-5 text-center text-slate-400 text-sm">
+                    Aún no hay movimientos registrados. Genera tu primer cobro CoDi® desde la terminal.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- MODAL DE PASARELA DE COBRO / COMPROBANTE DIGITAL -->
+  <div
+    id="checkoutModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4 overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+  >
+    <div id="printableReceipt" class="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden pop-in my-auto">
+
+      <!-- VISTA 1: ESPERANDO PAGO (QR CoDi) -->
+      <div id="modalPendingView">
+        <div class="bg-bank-900 text-white px-5 py-4 flex items-center justify-between">
+          <div>
+            <p class="text-[11px] uppercase tracking-wider text-slate-300 font-medium">Pasarela de Cobro CoDi®</p>
+            <h3 id="modalMerchantPending" class="text-sm font-semibold">MignaPay</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="modalCountdown" class="px-2.5 py-1 rounded-md bg-white/10 font-mono text-xs font-semibold tabular-nums text-emerald-300">
+              10:00
+            </span>
+            <button
+              type="button"
+              id="closeModalBtn"
+              class="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition"
+              aria-label="Cerrar ventana"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="p-6 text-center space-y-5">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Total a liquidar</p>
+            <p id="modalAmount" class="text-3xl font-bold text-slate-900 tabular-nums mt-0.5">$0.00 MXN</p>
+            <p id="modalConcept" class="text-sm text-slate-600 mt-1"></p>
+          </div>
+
+          <!-- Marco QR Bancario -->
+          <div class="inline-flex flex-col items-center p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <div id="qrContainer" class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-center justify-center min-w-[212px] min-h-[212px]"></div>
+            <p class="mt-3 text-[11px] text-slate-500">
+              Escanea desde tu app bancaria en la sección <strong>CoDi®</strong>
+            </p>
+          </div>
+
+          <!-- Datos de referencia -->
+          <div class="grid grid-cols-2 gap-2 text-left bg-slate-50 rounded-xl border border-slate-200/80 p-3 text-xs">
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase tracking-wider">ID CoDi Banxico</span>
+              <span id="modalCodiId" class="font-mono font-semibold text-slate-800 break-all">—</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase tracking-wider">Referencia</span>
+              <span id="modalNumRef" class="font-mono font-semibold text-slate-800">—</span>
+            </div>
+          </div>
+
+          <!-- Indicador en tiempo real -->
+          <div id="sseStatusBar" class="flex items-center justify-center gap-2.5 py-2.5 px-3 rounded-xl bg-blue-50 border border-blue-100 text-xs font-medium text-blue-900">
+            <span class="relative flex h-2.5 w-2.5">
+              <span class="pulse-ring absolute inline-flex h-full w-full rounded-full bg-blue-500"></span>
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600"></span>
+            </span>
+            <span id="sseStatusText">Esperando confirmación bancaria en tiempo real...</span>
+          </div>
+
+          <!-- Acciones del modal -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              id="createPaymentLinkBtn"
+              class="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4 text-bank-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+              </svg>
+              <span id="paymentLinkBtnLabel">Copiar Link de Pago</span>
+            </button>
+
+            <button
+              type="button"
+              id="manualSyncBtn"
+              class="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              <span>Verificar en pey</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="copyQrStringBtn"
+            class="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800 transition"
+          >
+            Copiar cadena CoDi (qrString)
+          </button>
+
+          <p id="modalFeedbackMsg" class="hidden text-xs font-medium text-emerald-700"></p>
+        </div>
+      </div>
+
+      <!-- VISTA 2: COMPROBANTE DIGITAL DE PAGO CONFIRMADO -->
+      <div id="modalPaidView" class="hidden">
+        <div class="bg-emerald-700 text-white px-6 py-6 text-center">
+          <div class="w-12 h-12 rounded-full bg-white/15 border border-white/25 mx-auto flex items-center justify-center mb-3 pop-in">
+            <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <p class="text-xs uppercase tracking-wider font-semibold text-emerald-100">Pago Liquidado · CoDi® SPEI</p>
+          <p id="receiptAmount" class="text-3xl font-bold tabular-nums mt-1">$0.00 MXN</p>
+        </div>
+
+        <div class="p-6 space-y-4">
+          <div class="border-b border-dashed border-slate-200 pb-3 text-center">
+            <p id="receiptMerchant" class="text-sm font-semibold text-slate-900">MignaPay</p>
+            <p class="text-xs text-slate-500">Comprobante Digital de Operación</p>
+          </div>
+
+          <dl class="space-y-2.5 text-xs">
+            <div class="flex justify-between gap-4">
+              <dt class="text-slate-500">Concepto</dt>
+              <dd id="receiptConcept" class="font-medium text-slate-900 text-right">—</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-slate-500">Folio de Transacción</dt>
+              <dd id="receiptTxId" class="font-mono font-semibold text-slate-900 text-right break-all">—</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-slate-500">ID CoDi Banxico</dt>
+              <dd id="receiptCodiId" class="font-mono text-slate-800 text-right">—</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-slate-500">Referencia numérica</dt>
+              <dd id="receiptNumRef" class="font-mono text-slate-800 text-right">—</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-slate-500">Fecha de liquidación</dt>
+              <dd id="receiptPaidAt" class="font-medium text-slate-900 text-right tabular-nums">—</dd>
+            </div>
+            <div class="flex justify-between gap-4 pt-2 border-t border-slate-100">
+              <dt class="text-slate-500">Comisión transaccional</dt>
+              <dd class="font-semibold text-emerald-700">$0.00 MXN (0%)</dd>
+            </div>
+          </dl>
+
+          <div class="pt-3 grid grid-cols-2 gap-2.5 no-print">
+            <button
+              type="button"
+              id="printReceiptBtn"
+              class="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 transition flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z" />
+              </svg>
+              Imprimir
+            </button>
+            <button
+              type="button"
+              id="newCobroBtn"
+              class="py-2.5 px-3 rounded-xl bg-bank-900 hover:bg-bank-800 text-xs font-semibold text-white transition"
+            >
+              Nuevo Cobro
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
